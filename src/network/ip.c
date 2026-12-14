@@ -144,6 +144,13 @@ void ip_receive(const uint8_t* packet, size_t len) {
     if (ihl < IP_HDR_LEN || len < ihl) return;
     if (be32(ip->dst) != NET_IP_ADDR) return;
 
+    // Frames shorter than the Ethernet minimum (60 bytes) arrive padded, so a
+    // bare TCP ACK carries 6 trailing zero bytes. Trim to the IP total length
+    // so that padding is not mistaken for payload.
+    size_t total_len = be16(ip->total_len);
+    if (total_len < ihl || total_len > len) return;
+    len = total_len;
+
     uint8_t proto = ip->proto;
     const uint8_t* payload = packet + ihl;
     size_t payload_len = len - ihl;

@@ -1,4 +1,5 @@
 #include "e1000.h"
+#include "net.h"
 #include "../../include/kernel.h"
 #include "../../include/string.h"
 

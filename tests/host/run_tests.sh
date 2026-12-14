@@ -48,4 +48,16 @@ else
     echo "Skipping 32-bit snprintf tests (no 32-bit libc; install gcc-multilib)"
 fi
 
+echo "Building host-side HTTP parser test..."
+gcc \
+    -I"${INCLUDE_DIR}" \
+    -fno-builtin \
+    "${SCRIPT_DIR}/test_http.c" \
+    "${SRC_DIR}/http.c" \
+    "${SRC_DIR}/string.c" \
+    -o "${BUILD_DIR}/test_http"
+
+echo "Running HTTP parser tests..."
+"${BUILD_DIR}/test_http"
+
 echo "Host tests passed."

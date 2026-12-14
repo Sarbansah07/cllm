@@ -7,45 +7,46 @@
 
 #include <stdbool.h>
 
-// Helper: case-insensitive string prefix comparison
-static bool str_starts_with_ci(const char* str, const char* prefix) {
-    while (*prefix) {
-        char c1 = *str;
-        char c2 = *prefix;
+// Helper: case-insensitive match of a header name prefix within len bytes
+static bool header_name_is(const char* header, size_t len, const char* name) {
+    size_t n = strlen(name);
+    if (len < n) return false;
+    for (size_t i = 0; i < n; i++) {
+        char c1 = header[i];
+        char c2 = name[i];
         // Convert to lowercase
         if (c1 >= 'A' && c1 <= 'Z') c1 += 32;
         if (c2 >= 'A' && c2 <= 'Z') c2 += 32;
         if (c1 != c2) return false;
-        str++;
-        prefix++;
     }
     return true;
 }
 
-// Parse a single header and extract known values
+// Parse a single header line (len bytes, no CRLF) and extract known values
 static void parse_header(const char* header, size_t len, http_request_t* request) {
-    (void)len;
     // Check for Content-Length
-    if (str_starts_with_ci(header, "Content-Length:")) {
-        const char* value = header + 15;
-        while (*value == ' ') value++;
+    if (header_name_is(header, len, "Content-Length:")) {
+        size_t i = 15;
+        while (i < len && header[i] == ' ') i++;
         request->content_length = 0;
-        while (*value >= '0' && *value <= '9') {
-            request->content_length = request->content_length * 10 + (*value - '0');
-            value++;
+        while (i < len && header[i] >= '0' && header[i] <= '9') {
+            if (request->content_length > (SIZE_MAX - 9) / 10) {
+                request->content_length = SIZE_MAX;  // Saturate absurd values
+                break;
+            }
+            request->content_length = request->content_length * 10 + (size_t)(header[i] - '0');
+            i++;
         }
     }
     // Check for Content-Type
-    else if (str_starts_with_ci(header, "Content-Type:")) {
-        const char* value = header + 13;
-        while (*value == ' ') value++;
-        size_t i = 0;
-        while (value[i] && value[i] != '\r' && value[i] != '\n' &&
-               value[i] != ';' && i < sizeof(request->content_type) - 1) {
-            request->content_type[i] = value[i];
-            i++;
+    else if (header_name_is(header, len, "Content-Type:")) {
+        size_t i = 13;
+        while (i < len && header[i] == ' ') i++;
+        size_t j = 0;
+        while (i < len && header[i] != ';' && j < sizeof(request->content_type) - 1) {
+            request->content_type[j++] = header[i++];
         }
-        request->content_type[i] = '\0';
+        request->content_type[j] = '\0';
     }
 }
 
@@ -139,61 +140,46 @@ int http_parse_request(const char* raw_request, size_t length, http_request_t* r
         return -1; // Failed to parse request line
     }
 
-    // Parse headers and find body
-    size_t pos = line_end + 2; // Skip first \r\n
-    size_t headers_start = pos;
-    size_t body_start = 0;
-
-    // Find end of headers (empty line: \r\n\r\n)
-    while (pos + 1 < length) {
-        if (raw_request[pos] == '\r' && raw_request[pos + 1] == '\n') {
-            // Check if this is the end of headers (double CRLF)
-            if (pos + 3 < length && raw_request[pos + 2] == '\r' && raw_request[pos + 3] == '\n') {
-                body_start = pos + 4;
-                break;
-            }
-            // Parse this header line
-            size_t header_start = headers_start;
-            while (header_start < pos) {
-                size_t header_end = header_start;
-                while (header_end < pos && !(raw_request[header_end] == '\r' && raw_request[header_end + 1] == '\n')) {
-                    header_end++;
-                }
-                if (header_end > header_start) {
-                    parse_header(raw_request + header_start, header_end - header_start, request);
-                }
-                header_start = header_end + 2; // Skip \r\n
-            }
-            headers_start = pos + 2;
+    // Locate the end of the header block (the first CRLFCRLF). Searching from
+    // the request line's own CRLF also handles requests with no headers.
+    size_t headers_start = line_end + 2;
+    size_t headers_end = length;   // Exclusive; without CRLFCRLF all of it is headers
+    size_t body_start = length;
+    for (size_t i = line_end; i + 3 < length; i++) {
+        if (raw_request[i] == '\r' && raw_request[i + 1] == '\n' &&
+            raw_request[i + 2] == '\r' && raw_request[i + 3] == '\n') {
+            headers_end = i + 2;   // Keep the last header line's CRLF
+            body_start = i + 4;
+            break;
         }
-        pos++;
+    }
+    if (headers_end < headers_start) {
+        headers_end = headers_start;
     }
 
-    // If no double CRLF found, treat entire remainder as headers
-    if (body_start == 0) {
-        body_start = length;
-    }
-
-    // Copy headers
-    size_t headers_length = body_start > headers_start + 4 ? body_start - headers_start - 4 : 0;
-    if (headers_length > 0) {
-        if (headers_length >= sizeof(request->headers)) {
-            headers_length = sizeof(request->headers) - 1;
+    // Parse every header line from the raw request (so that headers past the
+    // size of request->headers are still seen), then keep a copy.
+    size_t pos = headers_start;
+    while (pos < headers_end) {
+        size_t eol = pos;
+        while (eol < headers_end && raw_request[eol] != '\r' && raw_request[eol] != '\n') {
+            eol++;
         }
-        strncpy(request->headers, raw_request + line_end + 2, headers_length);
-        request->headers[headers_length] = '\0';
+        if (eol > pos) {
+            parse_header(raw_request + pos, eol - pos, request);
+        }
+        pos = eol;
+        while (pos < headers_end && (raw_request[pos] == '\r' || raw_request[pos] == '\n')) {
+            pos++;
+        }
     }
 
-    // Parse any remaining headers
-    const char* h = request->headers;
-    while (*h) {
-        const char* line_start = h;
-        while (*h && !(*h == '\r' || *h == '\n')) h++;
-        if (h > line_start) {
-            parse_header(line_start, h - line_start, request);
-        }
-        while (*h == '\r' || *h == '\n') h++;
+    size_t headers_length = headers_end - headers_start;
+    if (headers_length >= sizeof(request->headers)) {
+        headers_length = sizeof(request->headers) - 1;
     }
+    memcpy(request->headers, raw_request + headers_start, headers_length);
+    request->headers[headers_length] = '\0';
 
     // Copy body if present
     if (body_start < length) {

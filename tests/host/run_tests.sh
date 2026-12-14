@@ -22,4 +22,30 @@ gcc \
 echo "Running allocator tests..."
 "${BUILD_DIR}/test_allocator"
 
+# snprintf is built with -fno-builtin so GCC cannot fold the calls using
+# host libc semantics. It is also run as a 32-bit binary when a 32-bit libc
+# is available (gcc-multilib), since the kernel itself is built with -m32.
+echo "Building host-side snprintf test..."
+gcc \
+    -I"${INCLUDE_DIR}" \
+    -fno-builtin \
+    "${SCRIPT_DIR}/test_snprintf.c" \
+    "${SRC_DIR}/string.c" \
+    -o "${BUILD_DIR}/test_snprintf"
+
+echo "Running snprintf tests..."
+"${BUILD_DIR}/test_snprintf"
+
+if gcc -m32 \
+    -I"${INCLUDE_DIR}" \
+    -fno-builtin \
+    "${SCRIPT_DIR}/test_snprintf.c" \
+    "${SRC_DIR}/string.c" \
+    -o "${BUILD_DIR}/test_snprintf32" 2>/dev/null; then
+    echo "Running snprintf tests (32-bit)..."
+    "${BUILD_DIR}/test_snprintf32"
+else
+    echo "Skipping 32-bit snprintf tests (no 32-bit libc; install gcc-multilib)"
+fi
+
 echo "Host tests passed."

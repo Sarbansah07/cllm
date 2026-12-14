@@ -9,6 +9,7 @@
 #include "kernel.h"
 #include "string.h"
 #include "network.h"
+#include "api_v1.h"
 #include "c_model_interface.h"
 #include "memory.h"
 #include "error.h"
@@ -269,6 +270,10 @@ void kernel_main(void) {
     } else {
         serial_write("KERNEL: Network initialization failed; continuing without networking\n");
     }
+
+    // No model is loaded into the kernel yet, so the API runs without an
+    // LLM context and answers with placeholder completions.
+    api_v1_init(NULL);
 
     if (run_self_tests() != 0) {
         serial_write("KERNEL: Self-tests failed; halting\n");

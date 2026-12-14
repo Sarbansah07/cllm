@@ -4,7 +4,7 @@ Guidance for coding agents and new contributors working on cllm, a 32-bit x86 Mu
 
 ## Build and test
 
-These are the commands CI runs (`.github/workflows/build.yml` on `ubuntu-latest`, with `gcc gcc-multilib make qemu-system-x86` installed):
+These are the commands CI runs (`.github/workflows/build.yml` on `ubuntu-latest`, checked out with submodules, with `gcc gcc-multilib g++ cmake make qemu-system-x86` installed):
 
 ```bash
 make                                   # release kernel: build/kernel.bin (-O2 -Wall -Wextra -Werror)

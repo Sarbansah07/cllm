@@ -13,7 +13,7 @@ Where a typical inference server runs inside a container on top of a Linux userl
 
 ![CLLM booted headless in qemu-system-i386 with an e1000 NIC: curl -i to the forwarded /health endpoint returns HTTP/1.1 200 OK with JSON body {"status": "ok"}, and the serial log shows the kernel booting, passing self-tests and entering its network polling loop](documentation/docs/images/http-health.png)
 
-<sub>Real output. `main` does not currently build as-is; this kernel was built from `main` plus one added line, `#include "net.h"` after `#include "e1000.h"` in `src/network/e1000.c`.</sub>
+<sub>Real output from `build/kernel.bin` built from `main`.</sub>
 
 ## What is CLLM?
 
@@ -47,7 +47,7 @@ curl -i http://localhost:8080/health
 
 ## Screenshots
 
-Real serial output captured from `build/kernel.bin` booting in `qemu-system-i386` with an e1000 NIC (the HTTP request it then answers is shown at the top of this README). The kernel was built from `main` with one added line, `#include "net.h"` after `#include "e1000.h"` in `src/network/e1000.c`; without it `main` does not build. Consecutive duplicate lines (six identical PCI-device messages each) are collapsed by the `uniq` shown in the prompt:
+Real serial output captured from `build/kernel.bin` booting in `qemu-system-i386` with an e1000 NIC (the HTTP request it then answers is shown at the top of this README). Current `main` also prints `API v1: Initialized` between `KERNEL: Network initialized` and `KERNEL: Self-tests passed`, which this capture predates. Consecutive duplicate lines (six identical PCI-device messages each) are collapsed by the `uniq` shown in the prompt:
 
 ![Serial console of the CLLM unikernel booting in QEMU: memory, VGA and terminal init, PCI enumeration, e1000 driver bring-up, self-tests passed, entering the network polling loop](documentation/docs/images/qemu-boot-serial.png)
 

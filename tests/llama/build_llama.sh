@@ -11,7 +11,12 @@ echo "Building llama.cpp CPU backend (host) ..."
 mkdir -p "${BUILD_DIR}"
 cd "${BUILD_DIR}"
 
+# The pinned llama.cpp revision relies on <cstdint> being pulled in
+# transitively (src/llama-mmap.h uses uint32_t without including it), which
+# GCC 15's libstdc++ no longer does. Force-include it rather than patching or
+# bumping the submodule.
 cmake "${LLAMA_DIR}" \
+    -DCMAKE_CXX_FLAGS="-include cstdint" \
     -DLLAMA_BUILD_TESTS=OFF \
     -DLLAMA_BUILD_EXAMPLES=OFF \
     -DLLAMA_BUILD_SERVER=OFF \

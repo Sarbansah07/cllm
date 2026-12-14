@@ -211,12 +211,27 @@ void tcp_receive(const uint8_t* packet, size_t len) {
                     }
                 }
                 if (end) {
-                    http_request_t req;
-                    http_response_t resp;
+                    // These are large (~26KB together); keep them off the
+                    // 64KB boot stack. The network loop is single-threaded.
+                    static http_request_t req;
+                    static http_response_t resp;
                     memset(&req, 0, sizeof(req));
                     memset(&resp, 0, sizeof(resp));
-                    size_t request_len = (size_t)(end - (char*)s->rx_buf);
-                    if (http_parse_request((const char*)s->rx_buf, request_len, &req) == 0) {
+                    size_t header_len = (size_t)(end - (char*)s->rx_buf);
+                    size_t request_len = header_len;
+                    int parsed = http_parse_request((const char*)s->rx_buf, header_len, &req);
+                    if (parsed == 0 && req.content_length > 0) {
+                        // Wait until the whole body (per Content-Length) has arrived.
+                        if (req.content_length >= TCP_RX_BUF_SIZE - header_len) {
+                            parsed = -1;  // Larger than the receive buffer can hold.
+                        } else if (s->rx_len < header_len + req.content_length) {
+                            break;
+                        } else {
+                            request_len = header_len + req.content_length;
+                            parsed = http_parse_request((const char*)s->rx_buf, request_len, &req);
+                        }
+                    }
+                    if (parsed == 0) {
                         route_request(&req, &resp);
                     } else {
                         resp.status_code = 400;
@@ -225,7 +240,7 @@ void tcp_receive(const uint8_t* packet, size_t len) {
                         resp.body_length = strlen(resp.body);
                     }
 
-                    char response_buf[HTTP_RESPONSE_BODY_SIZE + 256];
+                    static char response_buf[HTTP_RESPONSE_BODY_SIZE + 256];
                     size_t response_len = sizeof(response_buf);
                     if (http_generate_response(&resp, response_buf, &response_len) == 0) {
                         tcp_send_data(s, (const uint8_t*)response_buf, response_len);

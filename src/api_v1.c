@@ -501,7 +501,9 @@ int handle_v1_chat_completions(http_request_t* request, http_response_t* respons
                                     "invalid_request_error", "", "empty_body");
     }
 
-    chat_completion_request_t req;
+    // ~130KB (32 messages x 4KB): far too large for the 64KB boot stack.
+    // Requests are handled one at a time, so a static buffer is safe.
+    static chat_completion_request_t req;
     if (parse_chat_request(request->body, request->body_length, &req) != 0) {
         return build_error_response(response, 400, "Invalid JSON",
                                     "invalid_request_error", "", "json_parse_error");
